@@ -1,9 +1,8 @@
 import datetime
-import requests
 import json
 import arxiv
 import os
-import re
+import tempfile
 
 def get_authors(authors, first_author = False):
     output = str()
@@ -20,7 +19,7 @@ def sort_papers(papers):
         output[key] = papers[key]
     return output    
 
-def get_daily_papers(topic,query="neutrino", max_results=2):
+def get_daily_papers(topic,query="neutrino", max_results=2, client=None):
     """
     @param topic: str
     @param query: str
@@ -37,15 +36,17 @@ def get_daily_papers(topic,query="neutrino", max_results=2):
         sort_by = arxiv.SortCriterion.SubmittedDate
     )
 
-    for result in search_engine.results():
+    if client is None:
+        client = arxiv.Client()
+    for result in client.results(search_engine):
 
         paper_id       = result.get_short_id()
         paper_title    = result.title
         paper_url      = result.entry_id
 
         paper_abstract = result.summary.replace("\n"," ")
-        paper_abstract = paper_abstract.replace("_", "\_")
-        paper_abstract = paper_abstract.replace("|", "\|")
+        paper_abstract = paper_abstract.replace("_", r"\_")
+        paper_abstract = paper_abstract.replace("|", r"\|")
         #paper_abstract = re.split(r'(?<!\w\.\w.)(?<![A-Z][a-z]\.)(?<=\.|\?)\s', paper_abstract)
         paper_authors  = get_authors(result.authors)
         paper_first_author = get_authors(result.authors,first_author = True)
@@ -75,12 +76,12 @@ def get_daily_papers(topic,query="neutrino", max_results=2):
     return data 
 
 def update_json_file(filename,data_all):
-    with open(filename,"r") as f:
-        content = f.read()
-        if not content:
-            m = {}
-        else:
-            m = json.loads(content)
+    try:
+        with open(filename, "r", encoding="utf-8") as f:
+            content = f.read()
+    except FileNotFoundError:
+        content = ""
+    m = json.loads(content) if content else {}
             
     json_data = m.copy() 
     
@@ -94,8 +95,19 @@ def update_json_file(filename,data_all):
             else:
                 json_data[keyword] = papers
 
-    with open(filename,"w") as f:
-        json.dump(json_data,f)
+    # Write to a sibling temporary file, then replace only after serialization.
+    temp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=os.path.dirname(os.path.abspath(filename)),
+            delete=False
+        ) as f:
+            temp_name = f.name
+            json.dump(json_data, f)
+        os.replace(temp_name, filename)
+    finally:
+        if temp_name is not None and os.path.exists(temp_name):
+            os.unlink(temp_name)
     
 def json_to_md(filename):
     """
@@ -167,18 +179,16 @@ if __name__ == "__main__":
     keywords["dark matter"] = 'all:"dark matter" NOT all:neutrino'
     keywords["supernova"]   = 'all:supernova NOT all:neutrino'
  
+    client = arxiv.Client()
     for topic,keyword in keywords.items():
  
         print("Keyword: " + topic)
-        data = get_daily_papers(topic, query = keyword, max_results = 100)
+        data = get_daily_papers(topic, query = keyword, max_results = 100, client=client)
         data_collector.append(data)
         print("\n")
 
     # update README.md file
     json_file = "cv-arxiv-daily.json"
-    if ~os.path.exists(json_file):
-        with open(json_file,'w')as a:
-            print("create " + json_file)
     # update json data
     update_json_file(json_file,data_collector)
     # json data to markdown
