@@ -12,7 +12,7 @@ aside:
   toc: true
 ---
 
- Updated on 2026.12.26
+ Updated on 2026.12.27
 # neutrino (11)
 
 2026-12-24, **Analytic Full-Shape Primordial Bispectrum from Fermion Loop at Finite Chemical Potential**, Jingtao You et.al., [2612.41389v1](http://arxiv.org/abs/2612.41389v1)
